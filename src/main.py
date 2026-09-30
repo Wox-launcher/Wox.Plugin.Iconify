@@ -20,9 +20,14 @@ from wox_plugin import (  # noqa: E402
     Context,
     CopyParams,
     CopyType,
+    InvokePluginToolHandlerOption,
+    InvokePluginToolHandlerResult,
     LogLevel,
     Plugin,
     PluginInitParams,
+    PluginToolAnnotations,
+    PluginToolDescriptor,
+    PluginToolError,
     PublicAPI,
     Query,
     QueryGridLayout,
@@ -32,6 +37,7 @@ from wox_plugin import (  # noqa: E402
     QueryRefinementType,
     QueryResponse,
     RefreshQueryParam,
+    RegisterPluginToolOption,
     Result,
     ResultAction,
     UpdatableResult,
@@ -104,11 +110,98 @@ class MyPlugin(Plugin):
 
         self.catalog = IconCatalog(Path(folder))
         await self.api.on_unload(ctx, self._on_unload)
+        await self._register_tools(ctx)
         if self.catalog.is_ready():
             await self.api.log(ctx, LogLevel.INFO, f"Iconify catalog ready, {self.catalog.icon_count} icons")
             asyncio.create_task(asyncio.to_thread(self.catalog.ensure_palette))
             return
         self._offer_task = asyncio.create_task(self._prefetch_offer(ctx))
+
+    async def _register_tools(self, ctx: Context) -> None:
+        tools = [
+            RegisterPluginToolOption(
+                tool=PluginToolDescriptor(
+                    name="search_icons",
+                    description="i18n:tool_search_icons",
+                    input_schema={
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string", "minLength": 1, "description": "Keywords or prefix:name, e.g. dog or mdi:home"},
+                            "limit": {"type": "integer", "minimum": 1, "maximum": RESULT_LIMIT, "default": 20},
+                            "palette": {"type": "string", "enum": ["all", "color", "mono"], "default": "all"},
+                        },
+                        "required": ["query"],
+                        "additionalProperties": False,
+                    },
+                    output_schema={
+                        "type": "object",
+                        "properties": {"icons": {"type": "array", "items": {"type": "string"}}},
+                        "required": ["icons"],
+                    },
+                    annotations=PluginToolAnnotations(read_only=True, idempotent=True),
+                ),
+                handler=self._search_icons_tool,
+            ),
+            RegisterPluginToolOption(
+                tool=PluginToolDescriptor(
+                    name="get_icon",
+                    description="i18n:tool_get_icon",
+                    input_schema={
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1, "description": "Exact prefix:name returned by search_icons"},
+                            "color": {"type": "string", "minLength": 1, "description": "#RGB, #RRGGBB or a common CSS color name"},
+                        },
+                        "required": ["name"],
+                        "additionalProperties": False,
+                    },
+                    output_schema={
+                        "type": "object",
+                        "properties": {"name": {"type": "string"}, "svg": {"type": "string"}},
+                        "required": ["name", "svg"],
+                    },
+                    annotations=PluginToolAnnotations(read_only=True, idempotent=True),
+                ),
+                handler=self._get_icon_tool,
+            ),
+        ]
+        for option in tools:
+            result = await self.api.register_plugin_tool(ctx, option)
+            if result.error:
+                raise RuntimeError(f"Register {option.tool.name}: {result.error.code}: {result.error.message}")
+
+    async def _search_icons_tool(self, ctx: Context, option: InvokePluginToolHandlerOption) -> InvokePluginToolHandlerResult:
+        if self.catalog is None or not self.catalog.is_ready():
+            return InvokePluginToolHandlerResult(
+                error=PluginToolError("CATALOG_NOT_READY", "Download the catalog using the icon query first")
+            )
+        args = option.arguments
+        term = args["query"].strip()
+        if not term:
+            return InvokePluginToolHandlerResult(error=PluginToolError("INVALID_ARGUMENTS", "query must not be blank"))
+        records = await asyncio.to_thread(self.catalog.search, term, args.get("limit", 20), args.get("palette", "all"))
+        return InvokePluginToolHandlerResult(output={"icons": [f"{record.prefix}:{record.name}" for record in records]})
+
+    async def _get_icon_tool(self, ctx: Context, option: InvokePluginToolHandlerOption) -> InvokePluginToolHandlerResult:
+        if self.catalog is None or not self.catalog.is_ready():
+            return InvokePluginToolHandlerResult(
+                error=PluginToolError("CATALOG_NOT_READY", "Download the catalog using the icon query first")
+            )
+        name = option.arguments["name"].strip().casefold()
+        prefix, separator, icon_name = name.partition(":")
+        if not separator or not prefix or not icon_name:
+            return InvokePluginToolHandlerResult(error=PluginToolError("INVALID_ARGUMENTS", "name must be prefix:name"))
+        color = None
+        if "color" in option.arguments:
+            term, color = parse_query(f"icon {option.arguments['color']}")
+            if term != "icon" or color is None:
+                return InvokePluginToolHandlerResult(
+                    error=PluginToolError("INVALID_ARGUMENTS", "Unsupported color; use #RGB, #RRGGBB or a common CSS color name")
+                )
+        record = await asyncio.to_thread(self.catalog.get, prefix, icon_name)
+        if record is None:
+            return InvokePluginToolHandlerResult(error=PluginToolError("ICON_NOT_FOUND", f"Icon not found: {name}"))
+        return InvokePluginToolHandlerResult(output={"name": name, "svg": icon_to_svg(record, color)})
 
     async def query(self, ctx: Context, query: Query) -> QueryResponse:
         self._last_search = query.search or ""
@@ -144,7 +237,7 @@ class MyPlugin(Plugin):
         results: list[Result] = []
         for index, record in enumerate(records):
             icon_name = f"{record.prefix}:{record.name}"
-            svg = icon_to_svg(record, color)
+            svg = icon_to_svg(record, color or "var(--wox-theme-icon-color)")
             results.append(
                 Result(
                     id=icon_name,

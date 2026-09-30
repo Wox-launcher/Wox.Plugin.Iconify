@@ -17,8 +17,8 @@
     "Name": "i18n:plugin_name",
     "Description": "i18n:plugin_description",
     "Author": "wox-launcher",
-    "Version": "0.1.0",
-    "MinWoxVersion": "2.4.4",
+    "Version": "0.1.1",
+    "MinWoxVersion": "2.4.5",
     "Runtime": "python",
     "Website": "https://github.com/wox-launcher/Wox.Plugin.Iconify",
     "Entry": "src/main.py",
@@ -68,7 +68,9 @@
             "refinement_palette": "Color",
             "refinement_palette_all": "All",
             "refinement_palette_color": "Colorful",
-            "refinement_palette_mono": "Monochrome"
+            "refinement_palette_mono": "Monochrome",
+            "tool_search_icons": "Search the downloaded local Iconify catalog by keywords or prefix:name. Returns icon names for get_icon; supports color/mono filters. Read-only, no UI or download. CATALOG_NOT_READY means the catalog must be downloaded using the icon query first.",
+            "tool_get_icon": "Get a local icon as standard SVG by exact prefix:name, optionally replacing currentColor. Fixed palette colors are preserved. Read-only, no UI or download. Errors: CATALOG_NOT_READY, ICON_NOT_FOUND, INVALID_ARGUMENTS."
         },
         "zh_CN": {
             "plugin_name": "Iconify",
@@ -114,7 +116,9 @@
             "refinement_palette": "颜色",
             "refinement_palette_all": "全部",
             "refinement_palette_color": "彩色",
-            "refinement_palette_mono": "黑白"
+            "refinement_palette_mono": "黑白",
+            "tool_search_icons": "按关键词或 prefix:name 搜索已下载的本地 Iconify 目录，返回供 get_icon 使用的图标名称，支持彩色/单色筛选。只读，无界面操作或下载。CATALOG_NOT_READY 表示需先通过 icon 查询下载目录。",
+            "tool_get_icon": "按精确的 prefix:name 获取标准 SVG，可指定颜色替换 currentColor，保留固定配色。只读，无界面操作或下载。错误码：CATALOG_NOT_READY、ICON_NOT_FOUND、INVALID_ARGUMENTS。"
         }
     },
     "SupportedOS": [

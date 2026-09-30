@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import sqlite3
@@ -7,6 +8,8 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -93,6 +96,98 @@ class IconDataTests(unittest.TestCase):
         self.assertEqual(parse_query("dog red"), ("dog", "red"))
         self.assertEqual(parse_query("dog #f00"), ("dog", "#f00"))
         self.assertEqual(parse_query("red"), ("red", None))
+
+
+class ThemeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_display_follows_theme_without_changing_copied_svg(self) -> None:
+        from src.main import MyPlugin
+        from wox_plugin import Context
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
+            archive = Path(tmp) / "icons.tgz"
+            _tar(archive)
+            plugin = MyPlugin()
+            plugin.catalog = IconCatalog(Path(tmp))
+            cleanup.callback(plugin.catalog.close)
+            plugin.catalog.index_tarball(archive, "test")
+            plugin.api = SimpleNamespace(get_translation=AsyncMock(return_value=""), copy=AsyncMock(), notify=AsyncMock(), log=AsyncMock())
+            ctx = Context()
+            query = SimpleNamespace(search="mdi:dog", query_hint=None, refinements={})
+            response = await plugin.query(ctx, query)
+            self.assertIn('fill="var(--wox-theme-icon-color)"', response.results[0].icon.image_data)
+            colorful = next(result for result in response.results if result.id == "mdi:badge-dog")
+            self.assertIn('fill="#e53935"', colorful.icon.image_data)
+            await plugin._on_copy(ctx, SimpleNamespace(context_data=response.results[0].actions[0].context_data))
+            self.assertIn('fill="currentColor"', plugin.api.copy.call_args.args[1].text)
+            query.search = "mdi:dog red"
+            response = await plugin.query(ctx, query)
+            self.assertIn('fill="red"', response.results[0].icon.image_data)
+            self.assertNotIn("--wox-theme-icon-color", response.results[0].icon.image_data)
+
+
+class ToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_registered_tools_use_local_catalog(self) -> None:
+        from src.main import MyPlugin
+        from wox_plugin import Context, InvokePluginToolHandlerOption, PluginToolError, RegisterPluginToolResult
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
+            plugin = MyPlugin()
+            plugin._prefetch_offer = AsyncMock()
+            api = SimpleNamespace(
+                get_cache_folder=AsyncMock(return_value=tmp),
+                on_unload=AsyncMock(),
+                register_plugin_tool=AsyncMock(return_value=RegisterPluginToolResult()),
+            )
+            ctx = Context()
+            await plugin.init(ctx, SimpleNamespace(api=api))
+            await plugin._offer_task
+            cleanup.callback(plugin.catalog.close)
+            tools = {call.args[1].tool.name: call.args[1] for call in api.register_plugin_tool.call_args_list}
+            self.assertEqual(set(tools), {"search_icons", "get_icon"})
+            for tool in tools.values():
+                self.assertEqual(
+                    tool.tool.annotations.to_dict(),
+                    {
+                        "ReadOnly": True,
+                        "Idempotent": True,
+                        "Destructive": False,
+                        "RequiresUI": False,
+                    },
+                )
+                missing = await tool.handler(ctx, InvokePluginToolHandlerOption())
+                self.assertEqual(missing.error.code, "CATALOG_NOT_READY")
+
+            archive = Path(tmp) / "icons.tgz"
+            _tar(archive)
+            plugin.catalog.index_tarball(archive, "test")
+
+            async def invoke(tool_name, **arguments):
+                return await tools[tool_name].handler(ctx, InvokePluginToolHandlerOption(arguments=arguments))
+
+            found = await invoke("search_icons", query="dog", limit=2, palette="mono")
+            self.assertEqual(found.output, {"icons": ["mdi:dog", "mdi:dog-side"]})
+            colored = await invoke("search_icons", query="dog", palette="color")
+            self.assertEqual(colored.output, {"icons": ["mdi:badge-dog"]})
+            self.assertEqual((await invoke("search_icons", query="missing")).output, {"icons": []})
+            raw = await invoke("get_icon", name="MDI:HOUSE")
+            self.assertEqual(raw.output["name"], "mdi:house")
+            self.assertIn("scale(-1 1)", raw.output["svg"])
+            self.assertIn('fill="currentColor"', raw.output["svg"])
+            red = await invoke("get_icon", name="mdi:dog", color="#f00")
+            self.assertIn('fill="#f00"', red.output["svg"])
+            fixed = await invoke("get_icon", name="mdi:badge-dog", color="blue")
+            self.assertIn('fill="#e53935"', fixed.output["svg"])
+            self.assertEqual((await invoke("get_icon", name="mdi:missing")).error.code, "ICON_NOT_FOUND")
+            for name, arguments in [
+                ("search_icons", {"query": " "}),
+                ("get_icon", {"name": "dog"}),
+                ("get_icon", {"name": "mdi:dog", "color": '"/><script/>'}),
+                ("get_icon", {"name": "mdi:dog", "color": "invalid red"}),
+            ]:
+                self.assertEqual((await invoke(name, **arguments)).error.code, "INVALID_ARGUMENTS")
+            api.register_plugin_tool.return_value = RegisterPluginToolResult(error=PluginToolError("INVALID_REGISTRATION", "bad schema"))
+            with self.assertRaisesRegex(RuntimeError, "INVALID_REGISTRATION"):
+                await plugin._register_tools(ctx)
 
 
 class CatalogTests(unittest.TestCase):
