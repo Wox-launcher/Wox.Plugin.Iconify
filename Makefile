@@ -1,49 +1,33 @@
-.PHONY: help install clean build publish
+.PHONY: help clean test build package
 
+PLUGIN_NAME := iconify
+WASM_TARGET := wasm32-wasip1
+WASM_OUT := target/$(WASM_TARGET)/release/wox_plugin_iconify.wasm
 DIST_DIR := dist
-SRC_DIR := src
+CARGO := $(shell if [ -x "$$HOME/.cargo/bin/cargo" ]; then echo "$$HOME/.cargo/bin/cargo"; else echo cargo; fi)
 
 help:
 	@echo "Available commands:"
-	@echo "  make install  - Install project dependencies"
-	@echo "  make clean   - Clean build directory"
-	@echo "  make build   - Build project"
-	@echo "  make publish - Build and publish plugin package"
-
-install:
-	uv sync --all-extras
+	@echo "  make test    - Run Rust unit tests"
+	@echo "  make build   - Build wasm32-wasip1 release binary"
+	@echo "  make package - Build and package wox.plugin.$(PLUGIN_NAME).wox"
+	@echo "  make clean   - Remove build artifacts"
 
 clean:
-	rm -rf $(DIST_DIR)
-
-lint:
-	uv run ruff check src
-	uv run mypy src
-
-format:
-	uv run ruff format src
-
-build: lint format
-	rm -rf $(DIST_DIR)
-	mkdir -p $(DIST_DIR)/src
-	mkdir -p $(DIST_DIR)/dependencies
-	uv pip freeze > requirements.txt
-	uv pip install -r requirements.txt --target $(DIST_DIR)/dependencies
-	rm requirements.txt
-	cp -r $(SRC_DIR)/* $(DIST_DIR)/src/
-	find $(DIST_DIR)/dependencies -type d -name "*.dist-info" -o -name "*.egg-info" | xargs rm -rf
-	find $(DIST_DIR)/dependencies -type f -name "__editable__*" -o -name ".lock" | xargs rm -f
-	rm -rf $(DIST_DIR)/dependencies/*mypy*
-	rm -rf $(DIST_DIR)/dependencies/ruff
-	rm -rf $(DIST_DIR)/dependencies/bin
-	find $(DIST_DIR) -type d -name "__pycache__" | xargs rm -rf
-	cp plugin.json $(DIST_DIR)/plugin.json
-	mkdir -p $(DIST_DIR)/image
-	cp image/* $(DIST_DIR)/image/
+	rm -rf $(DIST_DIR) target wox.plugin.$(PLUGIN_NAME).wox
 
 test:
-	uv run python -m unittest discover -s tests
+	$(CARGO) test
 
-publish: build
-	cd $(DIST_DIR) && zip -r ../wox.plugin.iconify.wox .
+build:
+	$(CARGO) build --target $(WASM_TARGET) --release
+	rm -rf $(DIST_DIR)
+	mkdir -p $(DIST_DIR)/image
+	cp $(WASM_OUT) $(DIST_DIR)/wox_plugin_iconify.wasm
+	cp plugin.json $(DIST_DIR)/plugin.json
+	cp image/* $(DIST_DIR)/image/
+
+package: build
+	rm -f wox.plugin.$(PLUGIN_NAME).wox
+	cd $(DIST_DIR) && zip -r ../wox.plugin.$(PLUGIN_NAME).wox .
 	rm -rf $(DIST_DIR)

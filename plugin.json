@@ -17,11 +17,124 @@
     "Name": "i18n:plugin_name",
     "Description": "i18n:plugin_description",
     "Author": "wox-launcher",
-    "Version": "0.1.1",
-    "MinWoxVersion": "2.4.5",
-    "Runtime": "python",
+    "Version": "1.0.0",
+    "MinWoxVersion": "2.5.2",
+    "Runtime": "WASM",
     "Website": "https://github.com/wox-launcher/Wox.Plugin.Iconify",
-    "Entry": "src/main.py",
+    "Entry": "wox_plugin_iconify.wasm",
+    "Lifecycle": {
+        "Mode": "on_demand"
+    },
+    "Permissions": {
+        "Network": [
+            "registry.npmjs.org",
+            "*.npmmirror.com"
+        ],
+        "Capabilities": [
+            "clipboard"
+        ]
+    },
+    "PluginTools": [
+        {
+            "Name": "search_icons",
+            "Description": "i18n:tool_search_icons",
+            "InputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Keywords or prefix:name, e.g. dog or mdi:home"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "default": 20
+                    },
+                    "palette": {
+                        "type": "string",
+                        "enum": [
+                            "all",
+                            "color",
+                            "mono"
+                        ],
+                        "default": "all"
+                    }
+                },
+                "required": [
+                    "query"
+                ],
+                "additionalProperties": false
+            },
+            "OutputSchema": {
+                "type": "object",
+                "properties": {
+                    "icons": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "required": [
+                    "icons"
+                ]
+            },
+            "Annotations": {
+                "ReadOnly": true,
+                "Destructive": false,
+                "Idempotent": true,
+                "RequiresUI": false
+            },
+            "Handler": "search_icons"
+        },
+        {
+            "Name": "get_icon",
+            "Description": "i18n:tool_get_icon",
+            "InputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Exact prefix:name returned by search_icons"
+                    },
+                    "color": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "#RGB, #RRGGBB or a common CSS color name"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "additionalProperties": false
+            },
+            "OutputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "svg": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name",
+                    "svg"
+                ]
+            },
+            "Annotations": {
+                "ReadOnly": true,
+                "Destructive": false,
+                "Idempotent": true,
+                "RequiresUI": false
+            },
+            "Handler": "get_icon"
+        }
+    ],
     "Icon": "relative:image/app.png",
     "I18n": {
         "en_US": {
