@@ -353,18 +353,18 @@ pub fn search(
     term: &str,
     limit: usize,
     palette: &str,
-) -> Result<Vec<IconRecord>, String> {
-    let Some((sql, args)) = build_search(term, limit, palette) else {
-        return Ok(Vec::new());
+) -> Result<impl ExactSizeIterator<Item = IconRecord>, String> {
+    let rows = if let Some((sql, args)) = build_search(term, limit, palette) {
+        let result = api.db_query(ctx, DbQueryOption::new(FINAL_DB, sql).args(args).max_rows(limit));
+        if !result.success {
+            return Err(result.err_msg);
+        }
+        result.rows
+    } else {
+        Vec::new()
     };
-    let result = api.db_query(
-        ctx,
-        DbQueryOption::new(FINAL_DB, sql).args(args).max_rows(limit),
-    );
-    if !result.success {
-        return Err(result.err_msg);
-    }
-    Ok(result.rows.iter().map(|row| row_to_record(row)).collect())
+    // Decode rows on demand so a canceled query can skip the remaining SVG bodies.
+    Ok(rows.into_iter().map(|row| row_to_record(&row)))
 }
 
 pub fn get(ctx: &Context, api: &WoxApi, prefix: &str, name: &str) -> Result<Option<IconRecord>, String> {

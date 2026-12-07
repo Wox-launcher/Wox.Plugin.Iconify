@@ -741,7 +741,11 @@ impl WoxPlugin for IconifyPlugin {
         if term.is_empty() {
             return Ok(grid_response(Vec::new(), refinement));
         }
-        let records = match catalog::search(ctx, api, &term, RESULT_LIMIT, palette) {
+        let search = catalog::search(ctx, api, &term, RESULT_LIMIT, palette);
+        if ctx.is_canceled() {
+            return Ok(QueryResponse::default());
+        }
+        let records = match search {
             Ok(records) => records,
             Err(err) => {
                 api.log(ctx, LogLevel::Error, format!("Local icon search failed: {err}"));
@@ -759,29 +763,32 @@ impl WoxPlugin for IconifyPlugin {
         let subtitle = tr(ctx, api, "result_subtitle", &[("suffix", &suffix)]);
         let [copy_svg, copy_url, copy_name] = register_copy_actions(ctx, api);
         let display_color = color.clone().unwrap_or_else(|| "var(--wox-theme-icon-color)".to_string());
-        let results = records
-            .iter()
-            .enumerate()
-            .map(|(index, record)| {
-                let icon_name = format!("{}:{}", record.prefix, record.name);
-                let mut data = icon_context(record, color.as_deref());
-                let mut url_data = data.clone();
-                url_data.insert("url".to_string(), icon_url(record, color.as_deref()));
-                let mut name_data = data.clone();
-                name_data.insert("full_name".to_string(), icon_name.clone());
-                data.remove("url");
+        let mut results = Vec::with_capacity(records.len());
+        for (index, record) in records.enumerate() {
+            let icon_name = format!("{}:{}", record.prefix, record.name);
+            let mut data = icon_context(&record, color.as_deref());
+            let mut url_data = data.clone();
+            url_data.insert("url".to_string(), icon_url(&record, color.as_deref()));
+            let mut name_data = data.clone();
+            name_data.insert("full_name".to_string(), icon_name.clone());
+            data.remove("url");
+            results.push(
                 QueryResult::new(icon_name.clone())
                     .with_id(icon_name)
                     .with_subtitle(subtitle.clone())
                     .with_score((RESULT_LIMIT - index) as i64)
-                    .with_icon(svg(icon_to_svg(record, Some(&display_color))))
+                    .with_icon(svg(icon_to_svg(&record, Some(&display_color))))
                     .with_actions(vec![
                         copy_svg.clone().with_context_data(data),
                         copy_url.clone().with_context_data(url_data),
                         copy_name.clone().with_context_data(name_data),
-                    ])
-            })
-            .collect();
+                    ]),
+            );
+            // Stop before building another icon or serializing a stale grid.
+            if ctx.is_canceled() {
+                return Ok(QueryResponse::default());
+            }
+        }
         Ok(grid_response(results, refinement))
     }
 
@@ -819,7 +826,6 @@ impl WoxPlugin for IconifyPlugin {
             return match catalog::search(ctx, api, term, limit, palette) {
                 Ok(records) => {
                     let icons: Vec<String> = records
-                        .iter()
                         .map(|record| format!("{}:{}", record.prefix, record.name))
                         .collect();
                     let mut output = serde_json::Map::new();
