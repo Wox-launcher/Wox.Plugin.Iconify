@@ -12,9 +12,9 @@ use wox_plugin::{
     export_wox_plugin, ActionContext, Context, CopyParams, DownloadState, DownloadStatus,
     GridLayout, InitParams, InvokePluginToolHandlerOption, InvokePluginToolHandlerResult, LogLevel,
     OpenArchiveOption, Query, QueryLayout, QueryRefinement, QueryRefinementOption, QueryResponse,
-    QueryResult, ReadCacheOption, ReadNextArchiveEntryOption, RefreshQueryParam,
-    ShowToastMsgOption, StartDownloadOption, UpdatableResult, WoxApi, WoxImage, WoxPlugin,
-    WriteCacheOption,
+    QueryResult, QueryResultAction, QueryResultRestore, ReadCacheOption,
+    ReadNextArchiveEntryOption, RefreshQueryParam, RestoreQueryResultRequest, ShowToastMsgOption,
+    StartDownloadOption, UpdatableResult, WoxApi, WoxImage, WoxPlugin, WriteCacheOption,
 };
 
 const STATUS_RESULT_ID: &str = "iconify-catalog-status";
@@ -711,6 +711,57 @@ fn register_copy_actions(ctx: &Context, api: &WoxApi) -> [wox_plugin::QueryResul
     [copy_svg, copy_url, copy_name]
 }
 
+fn icon_subtitle(ctx: &Context, api: &WoxApi, color: Option<&str>) -> String {
+    let suffix = match color.filter(|c| !c.is_empty()) {
+        Some(color) => tr(ctx, api, "result_subtitle_color_suffix", &[("color", color)]),
+        None => String::new(),
+    };
+    tr(ctx, api, "result_subtitle", &[("suffix", &suffix)])
+}
+
+fn build_icon_result(
+    record: &IconRecord,
+    color: Option<&str>,
+    subtitle: String,
+    score: i64,
+    copy_actions: &[QueryResultAction; 3],
+) -> QueryResult {
+    let color = color.filter(|c| !c.is_empty());
+    let icon_name = format!("{}:{}", record.prefix, record.name);
+    let identity_key = match color {
+        Some(c) => format!("iconify:{icon_name}:{c}"),
+        None => format!("iconify:{icon_name}"),
+    };
+    let mut restore_data = HashMap::from([
+        ("prefix".to_string(), record.prefix.clone()),
+        ("name".to_string(), record.name.clone()),
+    ]);
+    if let Some(c) = color {
+        restore_data.insert("color".to_string(), c.to_string());
+    }
+
+    let mut data = icon_context(record, color);
+    let mut url_data = data.clone();
+    url_data.insert("url".to_string(), icon_url(record, color));
+    let mut name_data = data.clone();
+    name_data.insert("full_name".to_string(), icon_name.clone());
+    data.remove("url");
+    let display_color = color.unwrap_or("var(--wox-theme-icon-color)");
+
+    QueryResult::new(icon_name.clone())
+        .with_id(icon_name)
+        .with_identity_key(identity_key)
+        .with_restore(QueryResultRestore::new().with_data(restore_data))
+        .with_subtitle(subtitle)
+        .with_score(score)
+        .with_icon(svg(icon_to_svg(record, Some(display_color))))
+        .with_actions(vec![
+            copy_actions[0].clone().with_context_data(data),
+            copy_actions[1].clone().with_context_data(url_data),
+            copy_actions[2].clone().with_context_data(name_data),
+        ])
+}
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -756,40 +807,78 @@ impl WoxPlugin for IconifyPlugin {
             }
         };
 
-        let suffix = match &color {
-            Some(color) => tr(ctx, api, "result_subtitle_color_suffix", &[("color", color)]),
-            None => String::new(),
-        };
-        let subtitle = tr(ctx, api, "result_subtitle", &[("suffix", &suffix)]);
-        let [copy_svg, copy_url, copy_name] = register_copy_actions(ctx, api);
-        let display_color = color.clone().unwrap_or_else(|| "var(--wox-theme-icon-color)".to_string());
+        let subtitle = icon_subtitle(ctx, api, color.as_deref());
+        let copy_actions = register_copy_actions(ctx, api);
         let mut results = Vec::with_capacity(records.len());
         for (index, record) in records.enumerate() {
-            let icon_name = format!("{}:{}", record.prefix, record.name);
-            let mut data = icon_context(&record, color.as_deref());
-            let mut url_data = data.clone();
-            url_data.insert("url".to_string(), icon_url(&record, color.as_deref()));
-            let mut name_data = data.clone();
-            name_data.insert("full_name".to_string(), icon_name.clone());
-            data.remove("url");
-            results.push(
-                QueryResult::new(icon_name.clone())
-                    .with_id(icon_name)
-                    .with_subtitle(subtitle.clone())
-                    .with_score((RESULT_LIMIT - index) as i64)
-                    .with_icon(svg(icon_to_svg(&record, Some(&display_color))))
-                    .with_actions(vec![
-                        copy_svg.clone().with_context_data(data),
-                        copy_url.clone().with_context_data(url_data),
-                        copy_name.clone().with_context_data(name_data),
-                    ]),
-            );
+            results.push(build_icon_result(
+                &record,
+                color.as_deref(),
+                subtitle.clone(),
+                (RESULT_LIMIT - index) as i64,
+                &copy_actions,
+            ));
             // Stop before building another icon or serializing a stale grid.
             if ctx.is_canceled() {
                 return Ok(QueryResponse::default());
             }
         }
         Ok(grid_response(results, refinement))
+    }
+
+    fn restore_query_result(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        request: RestoreQueryResultRequest,
+    ) -> Result<Option<QueryResult>, String> {
+        let (fallback_prefix, fallback_name, fallback_color) = request
+            .identity_key
+            .strip_prefix("iconify:")
+            .and_then(|rest| {
+                let (prefix, tail) = rest.split_once(':')?;
+                match tail.split_once(':') {
+                    Some((name, color)) => Some((prefix, name, Some(color))),
+                    None => Some((prefix, tail, None)),
+                }
+            })
+            .unwrap_or(("", "", None));
+        let prefix = request
+            .data
+            .get("prefix")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback_prefix);
+        let name = request
+            .data
+            .get("name")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback_name);
+        if prefix.is_empty() || name.is_empty() {
+            return Ok(None);
+        }
+        if !catalog::is_ready(ctx, api) {
+            return Err("Iconify catalog is not downloaded yet".to_string());
+        }
+        let Some(record) = catalog::get(ctx, api, prefix, name)? else {
+            return Ok(None);
+        };
+        let color = request
+            .data
+            .get("color")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .or(fallback_color.filter(|s| !s.is_empty()));
+        let subtitle = icon_subtitle(ctx, api, color);
+        let copy_actions = register_copy_actions(ctx, api);
+        Ok(Some(build_icon_result(
+            &record,
+            color,
+            subtitle,
+            100,
+            &copy_actions,
+        )))
     }
 
     fn on_manifest_tool(
