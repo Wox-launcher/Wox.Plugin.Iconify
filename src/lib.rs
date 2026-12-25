@@ -29,12 +29,9 @@ const EXECUTE_SVG: &str = concat!(
     "stroke=\"var(--wox-theme-icon-color)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
     "<path d=\"M13 2 4.5 13.5h5.5L9 22l10-13h-6z\"/></svg>"
 );
-const COPY_SVG: &str = concat!(
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" ",
-    "stroke=\"var(--wox-theme-icon-color)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
-    "<rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\"/>",
-    "<path d=\"M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2\"/></svg>"
-);
+const COPY_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>"#;
+const LINK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6-6M10 7l1.8-1.8a5 5 0 0 1 7 7L17 14M14 17l-1.8 1.8a5 5 0 0 1-7-7L7 10"/></svg>"#;
+const COPY_NAME_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--wox-theme-icon-color)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/><path d="M12 12h5m-2.5 0v5"/></svg>"#;
 
 // ---------------------------------------------------------------------------
 // State
@@ -668,7 +665,6 @@ fn palette_refinement(ctx: &Context, api: &WoxApi) -> QueryRefinement {
 }
 
 fn register_copy_actions(ctx: &Context, api: &WoxApi) -> [wox_plugin::QueryResultAction; 3] {
-    let copy_icon = || svg(COPY_SVG.to_string());
     let copy_svg = api
         .action_with_id(ctx, "copy_svg", "i18n:action_copy_svg", |ctx, api, action| {
             let data = &action.context_data;
@@ -691,7 +687,7 @@ fn register_copy_actions(ctx: &Context, api: &WoxApi) -> [wox_plugin::QueryResul
                 }
             }
         })
-        .with_icon(copy_icon())
+        .with_icon(svg(COPY_SVG.to_string()))
         .with_default(true);
     let copy_url = api
         .action_with_id(ctx, "copy_url", "i18n:action_copy_url", |ctx, api, action| {
@@ -699,7 +695,7 @@ fn register_copy_actions(ctx: &Context, api: &WoxApi) -> [wox_plugin::QueryResul
             api.copy(ctx, CopyParams::text(url));
             api.show_toast_msg(ctx, ShowToastMsgOption::new("i18n:notify_url_copied"));
         })
-        .with_icon(copy_icon());
+        .with_icon(svg(LINK_SVG.to_string()));
     let copy_name = api
         .action_with_id(ctx, "copy_name", "i18n:action_copy_name", |ctx, api, action| {
             let name = action.context_data.get("full_name").cloned().unwrap_or_default();
@@ -707,7 +703,7 @@ fn register_copy_actions(ctx: &Context, api: &WoxApi) -> [wox_plugin::QueryResul
             let message = tr(ctx, api, "notify_name_copied", &[("name", &name)]);
             api.show_toast_msg(ctx, ShowToastMsgOption::new(message));
         })
-        .with_icon(copy_icon());
+        .with_icon(svg(COPY_NAME_SVG.to_string()));
     [copy_svg, copy_url, copy_name]
 }
 
