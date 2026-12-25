@@ -22,10 +22,10 @@ test:
 build:
 	$(CARGO) build --target $(WASM_TARGET) --release
 	rm -rf $(DIST_DIR)
-	mkdir -p $(DIST_DIR)/image
+	mkdir -p $(DIST_DIR)/images
 	cp $(WASM_OUT) $(DIST_DIR)/wox_plugin_iconify.wasm
 	cp plugin.json $(DIST_DIR)/plugin.json
-	cp image/* $(DIST_DIR)/image/
+	cp images/app.svg $(DIST_DIR)/images/app.svg
 
 package: build
 	rm -f Wox.Plugin.$(PLUGIN_NAME).wox

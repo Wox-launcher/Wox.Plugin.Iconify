@@ -798,7 +798,7 @@ impl WoxPlugin for IconifyPlugin {
                 api.log(ctx, LogLevel::Error, format!("Local icon search failed: {err}"));
                 let result = QueryResult::new("i18n:error_search_title")
                     .with_subtitle(err)
-                    .with_icon(WoxImage::relative_path("image/app.png"));
+                    .with_icon(WoxImage::relative_path("images/app.svg"));
                 return Ok(QueryResponse::from_results(vec![result]));
             }
         };

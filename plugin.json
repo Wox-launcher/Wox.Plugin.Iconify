@@ -135,7 +135,7 @@
             "Handler": "get_icon"
         }
     ],
-    "Icon": "relative:image/app.png",
+    "Icon": "relative:images/app.svg",
     "I18n": {
         "en_US": {
             "plugin_name": "Iconify",
